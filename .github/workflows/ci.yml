@@ -1,0 +1,69 @@
+# Nom du workflow GitHub Actions
+name: CI
+
+# Déclenchement automatique : push sur develop ou main, pull request vers develop
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop]
+
+# Permissions du workflow
+permissions:
+  contents: read   # lecture du code source
+  packages: write  # publication des images sur GHCR
+
+# Nom complet de l'image Docker
+env:
+    IMAGE: ghcr.io/ferid-saad/agri-reporting-service
+    
+jobs:
+  build-test-scan:
+    runs-on: ubuntu-latest
+    steps:
+      # 1. Récupérer le code source
+      - name: Récupération du code source
+        uses: actions/checkout@v4
+
+      # 2. Installer Node.js 24 avec cache npm
+      - name: Configuration de Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # 3. Installer les dépendances à partir de package-lock.json
+      - name: Installation des dépendances
+        run: npm ci
+
+      # 4. Tests automatisés : si un test échoue, le job s'arrête
+      - name: Tests automatisés
+        run: npm test
+
+      # 5. Construire l'image, étiquetée avec le SHA du commit
+      - name: Construction de l'image Docker
+        run: docker build -t $IMAGE:${{ github.sha }} .
+
+      # 6. Analyse Trivy : le pipeline échoue en cas de vulnérabilité critique
+      - name: Analyse de sécurité avec Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
+      # 7. Connexion à GHCR (uniquement lors d'un push)
+      - name: Connexion à GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 8. Publication de l'image (uniquement lors d'un push)
+      - name: Publication de l'image Docker
+        if: github.event_name == 'push'
+        run: docker push $IMAGE:${{ github.sha }}
