@@ -67,3 +67,24 @@ jobs:
       - name: Publication de l'image Docker
         if: github.event_name == 'push'
         run: docker push $IMAGE:${{ github.sha }}
+  update-gitops:
+    needs: build-test-scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupération du dépôt GitOps
+        uses: actions/checkout@v4
+        with:
+          repository: ferid-saad/agri-gitops
+          ref: develop
+          token: ${{ secrets.GITOPS_TOKEN }}
+
+      - name: Mise à jour du tag de l'image
+        run: |
+          sed -i "/name: ghcr.io\/ferid-saad\/agri-reporting-service/{n;s/newTag: .*/newTag: ${{ github.sha }}/}" k8s/kustomization.yaml
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add k8s/kustomization.yaml
+          git commit -m "CI: agri-reporting-service ${{ github.sha }}" || exit 0
+          git pull --rebase origin develop
+          git push origin develop      
